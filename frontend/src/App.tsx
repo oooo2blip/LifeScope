@@ -7,6 +7,11 @@ import { Register } from '@/pages/Register'
 import { Dashboard } from '@/pages/Dashboard'
 import { Records } from '@/pages/Records'
 import { Categories } from '@/pages/Categories'
+import { Goals } from '@/components/Goals'
+import { Streaks } from '@/components/Streaks'
+import { WeekComparisonView } from '@/components/WeekComparison'
+import { Export } from '@/components/Export'
+import { Reminders } from '@/components/Reminders'
 import { Layout } from '@/components/Layout'
 import { ProtectedRoute } from '@/components/ProtectedRoute'
 
@@ -52,6 +57,11 @@ function App() {
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="records" element={<Records />} />
         <Route path="categories" element={<Categories />} />
+        <Route path="goals" element={<Goals />} />
+        <Route path="streaks" element={<Streaks />} />
+        <Route path="comparison" element={<WeekComparisonView />} />
+        <Route path="export" element={<Export />} />
+        <Route path="reminders" element={<Reminders />} />
       </Route>
     </Routes>
   )
