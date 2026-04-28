@@ -1,6 +1,6 @@
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '@/store/authStore'
-import { BarChart3, FileText, Tags, LogOut, User } from 'lucide-react'
+import { BarChart3, FileText, Tags, LogOut, User, Target, Flame, Download, Bell, ArrowRightLeft } from 'lucide-react'
 
 export const Layout: React.FC = () => {
   const navigate = useNavigate()
@@ -16,6 +16,11 @@ export const Layout: React.FC = () => {
     { path: '/dashboard', label: '仪表盘', icon: BarChart3 },
     { path: '/records', label: '记录管理', icon: FileText },
     { path: '/categories', label: '分类管理', icon: Tags },
+    { path: '/goals', label: '目标管理', icon: Target },
+    { path: '/streaks', label: '连续打卡', icon: Flame },
+    { path: '/comparison', label: '周对比', icon: ArrowRightLeft },
+    { path: '/export', label: '数据导出', icon: Download },
+    { path: '/reminders', label: '提醒设置', icon: Bell },
   ]
 
   return (

@@ -1,7 +1,11 @@
 import { create } from 'zustand'
-import { Record, Category, TimeRange, TimeRangeType, Insight } from '@/types'
+import { Record, Category, TimeRange, TimeRangeType, Insight, Goal, StreakResponse, TodayCheckin, ReminderPreference, WeekComparisonResponse } from '@/types'
 import { recordService, RecordFilter } from '@/services/recordService'
 import { categoryService } from '@/services/categoryService'
+import { insightService } from '@/services/insightService'
+import { goalService } from '@/services/goalService'
+import { streakService } from '@/services/streakService'
+import { reminderService } from '@/services/reminderService'
 import {
   startOfToday,
   endOfToday,
@@ -23,6 +27,11 @@ interface DataState {
   isLoading: boolean
   error: string | null
   insights: Insight[]
+  goals: Goal[]
+  streaks: StreakResponse | null
+  todayCheckin: TodayCheckin | null
+  reminderPreference: ReminderPreference | null
+  weekComparison: WeekComparisonResponse | null
 
   setTimeRange: (type: TimeRangeType, startDate?: Date, endDate?: Date) => void
   fetchRecords: (filter?: RecordFilter) => Promise<void>
@@ -33,9 +42,22 @@ interface DataState {
   addCategory: (data: Parameters<typeof categoryService.create>[0]) => Promise<void>
   updateCategory: (id: number, data: Parameters<typeof categoryService.update>[1]) => Promise<void>
   deleteCategory: (id: number) => Promise<void>
-  generateInsights: () => void
+  generateInsights: () => Promise<void>
   filterRecordsByTimeRange: () => void
   clearError: () => void
+
+  fetchGoals: (status?: string) => Promise<void>
+  addGoal: (data: Parameters<typeof goalService.create>[0]) => Promise<void>
+  updateGoal: (id: number, data: Parameters<typeof goalService.update>[1]) => Promise<void>
+  deleteGoal: (id: number) => Promise<void>
+
+  fetchStreaks: () => Promise<void>
+  fetchTodayCheckin: () => Promise<void>
+
+  fetchReminderPreference: () => Promise<void>
+  updateReminderPreference: (data: Parameters<typeof reminderService.updatePreferences>[0]) => Promise<void>
+
+  fetchWeekComparison: () => Promise<void>
 }
 
 const getDefaultTimeRange = (): TimeRange => {
@@ -55,6 +77,11 @@ export const useDataStore = create<DataState>((set, get) => ({
   isLoading: false,
   error: null,
   insights: [],
+  goals: [],
+  streaks: null,
+  todayCheckin: null,
+  reminderPreference: null,
+  weekComparison: null,
 
   setTimeRange: (type: TimeRangeType, startDate?: Date, endDate?: Date) => {
     const now = new Date()
@@ -100,7 +127,7 @@ export const useDataStore = create<DataState>((set, get) => ({
       const records = await recordService.getAll(filter)
       set({ records, isLoading: false })
       get().filterRecordsByTimeRange()
-      get().generateInsights()
+      await get().generateInsights()
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : '获取记录失败'
       set({ isLoading: false, error: errorMessage })
@@ -127,7 +154,9 @@ export const useDataStore = create<DataState>((set, get) => ({
         isLoading: false,
       }))
       get().filterRecordsByTimeRange()
-      get().generateInsights()
+      await get().generateInsights()
+      await get().fetchTodayCheckin()
+      await get().fetchStreaks()
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : '添加记录失败'
       set({ isLoading: false, error: errorMessage })
@@ -144,7 +173,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         isLoading: false,
       }))
       get().filterRecordsByTimeRange()
-      get().generateInsights()
+      await get().generateInsights()
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : '更新记录失败'
       set({ isLoading: false, error: errorMessage })
@@ -161,7 +190,9 @@ export const useDataStore = create<DataState>((set, get) => ({
         isLoading: false,
       }))
       get().filterRecordsByTimeRange()
-      get().generateInsights()
+      await get().generateInsights()
+      await get().fetchTodayCheckin()
+      await get().fetchStreaks()
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : '删除记录失败'
       set({ isLoading: false, error: errorMessage })
@@ -226,118 +257,235 @@ export const useDataStore = create<DataState>((set, get) => ({
     set({ filteredRecords: filtered })
   },
 
-  generateInsights: () => {
-    const { filteredRecords, categories } = get()
-    const insights: Insight[] = []
+  generateInsights: async () => {
+    try {
+      const response = await insightService.analyze()
+      set({ insights: response.insights })
+    } catch (error) {
+      const { filteredRecords, categories } = get()
+      const insights: Insight[] = []
 
-    if (filteredRecords.length === 0) {
-      set({
-        insights: [
-          {
-            id: 'empty',
-            title: '开始记录',
-            description: '添加你的第一条记录，开始追踪你的生活数据吧！',
-            type: 'neutral',
-            icon: 'sparkles',
-          },
-        ],
-      })
-      return
-    }
-
-    const totalValue = filteredRecords.reduce((sum, r) => sum + r.value, 0)
-    const avgValue = totalValue / filteredRecords.length
-
-    const categoryStats = new Map<number, { name: string; color: string; value: number; count: number }>()
-    filteredRecords.forEach((r) => {
-      const cat = categoryStats.get(r.category.id)
-      if (cat) {
-        cat.value += r.value
-        cat.count += 1
-      } else {
-        categoryStats.set(r.category.id, {
-          name: r.category.name,
-          color: r.category.color,
-          value: r.value,
-          count: 1,
+      if (filteredRecords.length === 0) {
+        set({
+          insights: [
+            {
+              id: 'empty',
+              title: '开始记录',
+              description: '添加你的第一条记录，开始追踪你的生活数据吧！',
+              type: 'neutral',
+              icon: 'sparkles',
+            },
+          ],
         })
+        return
       }
-    })
 
-    let topCategory: { name: string; value: number } | null = null
-    categoryStats.forEach((stat) => {
-      if (!topCategory || stat.value > topCategory.value) {
-        topCategory = { name: stat.name, value: stat.value }
-      }
-    })
+      const totalValue = filteredRecords.reduce((sum, r) => sum + r.value, 0)
+      const avgValue = totalValue / filteredRecords.length
 
-    if (topCategory) {
-      insights.push({
-        id: 'top-category',
-        title: '最活跃的领域',
-        description: `你在"${topCategory.name}"上投入最多，共 ${topCategory.value.toFixed(1)} 小时/次。`,
-        type: 'positive',
-        icon: 'trending-up',
+      const categoryStats = new Map<number, { name: string; color: string; value: number; count: number }>()
+      filteredRecords.forEach((r) => {
+        const cat = categoryStats.get(r.category.id)
+        if (cat) {
+          cat.value += r.value
+          cat.count += 1
+        } else {
+          categoryStats.set(r.category.id, {
+            name: r.category.name,
+            color: r.category.color,
+            value: r.value,
+            count: 1,
+          })
+        }
       })
-    }
 
-    if (avgValue > 2) {
-      insights.push({
-        id: 'high-avg',
-        title: '高效的记录',
-        description: `你平均每次记录 ${avgValue.toFixed(1)} 单位，保持这个势头！`,
-        type: 'positive',
-        icon: 'trophy',
+      let topCategory: { name: string; value: number } | null = null
+      categoryStats.forEach((stat) => {
+        if (!topCategory || stat.value > topCategory.value) {
+          topCategory = { name: stat.name, value: stat.value }
+        }
       })
-    }
 
-    const studyRecords = filteredRecords.filter((r) => r.category.type === '学习')
-    const studyValue = studyRecords.reduce((sum, r) => sum + r.value, 0)
-    if (studyValue >= 10) {
-      insights.push({
-        id: 'study-progress',
-        title: '学习进度良好',
-        description: `你已经学习了 ${studyValue.toFixed(1)} 小时，继续保持！`,
-        type: 'positive',
-        icon: 'book-open',
-      })
-    }
-
-    const moodRecords = filteredRecords.filter((r) => r.category.type === '心情')
-    if (moodRecords.length > 0) {
-      const goodMoods = moodRecords.filter((r) => r.category.name.includes('好'))
-      if (goodMoods.length > moodRecords.length / 2) {
+      if (topCategory) {
         insights.push({
-          id: 'good-mood',
-          title: '心情愉悦',
-          description: '大部分时间你都保持着好心情，这很棒！',
+          id: 'top-category',
+          title: '最活跃的领域',
+          description: `你在"${topCategory.name}"上投入最多，共 ${topCategory.value.toFixed(1)} 小时/次。`,
           type: 'positive',
-          icon: 'smile',
+          icon: 'trending-up',
         })
       }
-    }
 
-    const todayRecords = filteredRecords.filter((r) => {
-      const recordDate = parseISO(r.timestamp)
-      const today = startOfToday()
-      const endToday = endOfToday()
-      return isWithinInterval(recordDate, { start: today, end: endToday })
-    })
+      if (avgValue > 2) {
+        insights.push({
+          id: 'high-avg',
+          title: '高效的记录',
+          description: `你平均每次记录 ${avgValue.toFixed(1)} 单位，保持这个势头！`,
+          type: 'positive',
+          icon: 'trophy',
+        })
+      }
 
-    if (todayRecords.length === 0) {
-      insights.push({
-        id: 'no-today',
-        title: '今日提醒',
-        description: '今天还没有记录任何数据，去添加一条吧！',
-        type: 'warning',
-        icon: 'alert-circle',
+      const studyRecords = filteredRecords.filter((r) => r.category.type === '学习')
+      const studyValue = studyRecords.reduce((sum, r) => sum + r.value, 0)
+      if (studyValue >= 10) {
+        insights.push({
+          id: 'study-progress',
+          title: '学习进度良好',
+          description: `你已经学习了 ${studyValue.toFixed(1)} 小时，继续保持！`,
+          type: 'positive',
+          icon: 'book-open',
+        })
+      }
+
+      const moodRecords = filteredRecords.filter((r) => r.category.type === '心情')
+      if (moodRecords.length > 0) {
+        const goodMoods = moodRecords.filter((r) => r.category.name.includes('好'))
+        if (goodMoods.length > moodRecords.length / 2) {
+          insights.push({
+            id: 'good-mood',
+            title: '心情愉悦',
+            description: '大部分时间你都保持着好心情，这很棒！',
+            type: 'positive',
+            icon: 'smile',
+          })
+        }
+      }
+
+      const todayRecords = filteredRecords.filter((r) => {
+        const recordDate = parseISO(r.timestamp)
+        const today = startOfToday()
+        const endToday = endOfToday()
+        return isWithinInterval(recordDate, { start: today, end: endToday })
       })
-    }
 
-    set({ insights })
+      if (todayRecords.length === 0) {
+        insights.push({
+          id: 'no-today',
+          title: '今日提醒',
+          description: '今天还没有记录任何数据，去添加一条吧！',
+          type: 'warning',
+          icon: 'alert-circle',
+        })
+      }
+
+      set({ insights })
+    }
   },
 
   clearError: () => {
     set({ error: null })
+  },
+
+  fetchGoals: async (status?: string) => {
+    set({ isLoading: true, error: null })
+    try {
+      const goals = await goalService.getAll(status)
+      set({ goals, isLoading: false })
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : '获取目标失败'
+      set({ isLoading: false, error: errorMessage })
+    }
+  },
+
+  addGoal: async (data) => {
+    set({ isLoading: true, error: null })
+    try {
+      const newGoal = await goalService.create(data)
+      set((state) => ({
+        goals: [newGoal, ...state.goals],
+        isLoading: false,
+      }))
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : '创建目标失败'
+      set({ isLoading: false, error: errorMessage })
+      throw error
+    }
+  },
+
+  updateGoal: async (id, data) => {
+    set({ isLoading: true, error: null })
+    try {
+      const updatedGoal = await goalService.update(id, data)
+      set((state) => ({
+        goals: state.goals.map((g) => (g.id === id ? updatedGoal : g)),
+        isLoading: false,
+      }))
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : '更新目标失败'
+      set({ isLoading: false, error: errorMessage })
+      throw error
+    }
+  },
+
+  deleteGoal: async (id) => {
+    set({ isLoading: true, error: null })
+    try {
+      await goalService.delete(id)
+      set((state) => ({
+        goals: state.goals.filter((g) => g.id !== id),
+        isLoading: false,
+      }))
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : '删除目标失败'
+      set({ isLoading: false, error: errorMessage })
+      throw error
+    }
+  },
+
+  fetchStreaks: async () => {
+    set({ isLoading: true, error: null })
+    try {
+      const streaks = await streakService.getStreaks()
+      set({ streaks, isLoading: false })
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : '获取连续打卡数据失败'
+      set({ isLoading: false, error: errorMessage })
+    }
+  },
+
+  fetchTodayCheckin: async () => {
+    set({ isLoading: true, error: null })
+    try {
+      const todayCheckin = await streakService.checkToday()
+      set({ todayCheckin, isLoading: false })
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : '获取今日打卡状态失败'
+      set({ isLoading: false, error: errorMessage })
+    }
+  },
+
+  fetchReminderPreference: async () => {
+    set({ isLoading: true, error: null })
+    try {
+      const preference = await reminderService.getPreferences()
+      set({ reminderPreference: preference, isLoading: false })
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : '获取提醒偏好失败'
+      set({ isLoading: false, error: errorMessage })
+    }
+  },
+
+  updateReminderPreference: async (data) => {
+    set({ isLoading: true, error: null })
+    try {
+      const updatedPreference = await reminderService.updatePreferences(data)
+      set({ reminderPreference: updatedPreference, isLoading: false })
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : '更新提醒偏好失败'
+      set({ isLoading: false, error: errorMessage })
+      throw error
+    }
+  },
+
+  fetchWeekComparison: async () => {
+    set({ isLoading: true, error: null })
+    try {
+      const comparison = await insightService.getWeeklyComparison()
+      set({ weekComparison: comparison, isLoading: false })
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : '获取周对比数据失败'
+      set({ isLoading: false, error: errorMessage })
+    }
   },
 }))

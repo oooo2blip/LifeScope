@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import init_db
-from app.routers import auth, categories, records
+from app.routers import auth, categories, records, insights, goals, streaks, export, reminders
 
 
 @asynccontextmanager
@@ -30,6 +30,11 @@ app.add_middleware(
 app.include_router(auth.router, prefix=settings.API_PREFIX)
 app.include_router(categories.router, prefix=settings.API_PREFIX)
 app.include_router(records.router, prefix=settings.API_PREFIX)
+app.include_router(insights.router, prefix=settings.API_PREFIX)
+app.include_router(goals.router, prefix=settings.API_PREFIX)
+app.include_router(streaks.router, prefix=settings.API_PREFIX)
+app.include_router(export.router, prefix=settings.API_PREFIX)
+app.include_router(reminders.router, prefix=settings.API_PREFIX)
 
 
 @app.get("/")
