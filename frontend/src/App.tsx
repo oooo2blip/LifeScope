@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthStore } from '@/store/authStore'
 import { useDataStore } from '@/store/dataStore'
+import { reminderManager } from '@/utils/reminderManager'
 import { Login } from '@/pages/Login'
 import { Register } from '@/pages/Register'
 import { Dashboard } from '@/pages/Dashboard'
@@ -29,6 +30,16 @@ function App() {
       fetchCategories()
     }
   }, [fetchCategories])
+
+  useEffect(() => {
+    const accessToken = localStorage.getItem('accessToken')
+    if (accessToken) {
+      reminderManager.start()
+    }
+
+    return () => {
+    }
+  }, [])
 
   if (authLoading) {
     return (

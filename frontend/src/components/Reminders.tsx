@@ -1,75 +1,89 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useDataStore } from '@/store/dataStore'
-import { Bell, BellOff, Clock, Check, X, AlertCircle, Settings, Moon, Sun } from 'lucide-react'
-import { format, parseISO } from 'date-fns'
+import { reminderManager } from '@/utils/reminderManager'
+import { Bell, BellOff, Check, AlertCircle, Moon, Sun, Play, Pause, RefreshCw, Clock } from 'lucide-react'
 
 export const Reminders: React.FC = () => {
-  const { reminderPreference, fetchReminderPreference, updateReminderPreference, isLoading } = useDataStore()
+  const { reminderPreference, fetchReminderPreference } = useDataStore()
   const [isEnabled, setIsEnabled] = useState(false)
   const [reminderTime, setReminderTime] = useState('20:00')
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>('default')
   const [isSaving, setIsSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState<{ type: 'success' | 'error' | null; message: string }>({ type: null, message: '' })
+  const [nextReminderInfo, setNextReminderInfo] = useState<{ hours: number; minutes: number } | null>(null)
+  const [isManagerRunning, setIsManagerRunning] = useState(false)
 
   useEffect(() => {
     if ('Notification' in window) {
       setNotificationPermission(Notification.permission)
     }
+
+    const state = reminderManager.getState()
+    setIsEnabled(state.isEnabled)
+    setReminderTime(state.reminderTime)
+
     fetchReminderPreference()
+
+    const interval = setInterval(() => {
+      const info = reminderManager.getTimeUntilNextReminder()
+      setNextReminderInfo(info)
+    }, 1000)
+
+    return () => clearInterval(interval)
   }, [fetchReminderPreference])
 
   useEffect(() => {
     if (reminderPreference) {
-      setIsEnabled(reminderPreference.is_enabled)
-      if (reminderPreference.reminder_time) {
+      if (reminderPreference.is_enabled !== isEnabled) {
+        setIsEnabled(reminderPreference.is_enabled)
+      }
+      if (reminderPreference.reminder_time && reminderPreference.reminder_time !== reminderTime) {
         setReminderTime(reminderPreference.reminder_time)
       }
     }
-  }, [reminderPreference])
+  }, [reminderPreference, isEnabled, reminderTime])
 
   const requestNotificationPermission = async () => {
+    const granted = await reminderManager.requestNotificationPermission()
     if ('Notification' in window) {
-      const permission = await Notification.requestPermission()
-      setNotificationPermission(permission)
-
-      if (permission === 'granted') {
-        showTestNotification()
-      }
+      setNotificationPermission(Notification.permission)
     }
+    return granted
   }
 
-  const showTestNotification = () => {
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification('LifeScope 提醒测试', {
-        body: '这是一条测试通知，提醒功能已启用！',
-        icon: '/favicon.ico',
-      })
-    }
-  }
+  const showTestNotification = useCallback(() => {
+    reminderManager.showNotification(
+      'LifeScope 提醒测试',
+      '这是一条测试通知，提醒功能已正常工作！'
+    )
+  }, [])
 
   const handleSave = async () => {
     setIsSaving(true)
     setSaveStatus({ type: null, message: '' })
 
     try {
-      await updateReminderPreference({
-        is_enabled: isEnabled,
-        reminder_time: reminderTime,
-      })
+      await reminderManager.updateSettings(isEnabled, reminderTime)
+
+      if (isEnabled && !reminderManager.hasNotificationPermission()) {
+        const granted = await requestNotificationPermission()
+        if (!granted) {
+          setSaveStatus({
+            type: 'error',
+            message: '设置已保存，但通知权限未授权'
+          })
+          return
+        }
+      }
 
       setSaveStatus({
         type: 'success',
         message: '提醒设置已保存！'
       })
 
-      if (isEnabled && notificationPermission !== 'granted') {
-        setTimeout(() => {
-          setSaveStatus({
-            type: 'error',
-            message: '请先授权浏览器通知权限'
-          })
-        }, 1500)
-      }
+      setTimeout(() => {
+        setSaveStatus({ type: null, message: '' })
+      }, 3000)
     } catch (error) {
       setSaveStatus({
         type: 'error',
@@ -97,6 +111,14 @@ export const Reminders: React.FC = () => {
     return Moon
   }
 
+  const formatTimeUntil = (info: { hours: number; minutes: number } | null) => {
+    if (!info) return null
+    if (info.hours === 0) {
+      return `${info.minutes} 分钟后`
+    }
+    return `${info.hours} 小时 ${info.minutes} 分钟后`
+  }
+
   const TimeIcon = getTimeIcon(reminderTime)
 
   return (
@@ -107,7 +129,7 @@ export const Reminders: React.FC = () => {
       </div>
 
       {saveStatus.type && (
-        <div className={`flex items-center p-4 rounded-lg ${
+        <div className={`flex items-center p-4 rounded-lg animate-pulse ${
           saveStatus.type === 'success'
             ? 'bg-green-50 border border-green-200'
             : 'bg-red-50 border border-red-200'
@@ -157,6 +179,15 @@ export const Reminders: React.FC = () => {
           </button>
         </div>
 
+        {isEnabled && nextReminderInfo && (
+          <div className="mb-4 p-3 bg-blue-50 rounded-lg">
+            <div className="flex items-center text-sm text-blue-700">
+              <Clock className="h-4 w-4 mr-2" />
+              <span>下次提醒: {formatTimeUntil(nextReminderInfo)}</span>
+            </div>
+          </div>
+        )}
+
         {isEnabled && (
           <div className="space-y-6 pt-4 border-t">
             <div>
@@ -196,13 +227,13 @@ export const Reminders: React.FC = () => {
             }`}>
               <div className="flex items-center justify-between">
                 <div className="flex items-center">
-                  <Settings className={`h-5 w-5 mr-3 ${
-                    notificationPermission === 'granted'
-                      ? 'text-green-500'
-                      : notificationPermission === 'denied'
-                      ? 'text-red-500'
-                      : 'text-yellow-500'
-                  }`} />
+                  {notificationPermission === 'granted' ? (
+                    <Check className="h-5 w-5 text-green-500 mr-3" />
+                  ) : notificationPermission === 'denied' ? (
+                    <AlertCircle className="h-5 w-5 text-red-500 mr-3" />
+                  ) : (
+                    <Bell className="h-5 w-5 text-yellow-500 mr-3" />
+                  )}
                   <div>
                     <p className={`font-medium ${
                       notificationPermission === 'granted'
@@ -241,18 +272,40 @@ export const Reminders: React.FC = () => {
             </div>
 
             {notificationPermission === 'granted' && (
-              <button
-                onClick={showTestNotification}
-                className="text-sm text-blue-600 hover:text-blue-700 flex items-center"
-              >
-                <Bell className="h-4 w-4 mr-1" />
-                发送测试通知
-              </button>
+              <div className="flex items-center space-x-4">
+                <button
+                  onClick={showTestNotification}
+                  className="text-sm text-blue-600 hover:text-blue-700 flex items-center"
+                >
+                  <Bell className="h-4 w-4 mr-1" />
+                  发送测试通知
+                </button>
+              </div>
             )}
           </div>
         )}
 
-        <div className="mt-6 pt-4 border-t flex justify-end">
+        <div className="mt-6 pt-4 border-t flex justify-end space-x-3">
+          <button
+            onClick={() => {
+              reminderManager.stop()
+              setIsManagerRunning(false)
+            }}
+            className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-sm flex items-center"
+          >
+            <Pause className="h-4 w-4 mr-2" />
+            暂停检查
+          </button>
+          <button
+            onClick={() => {
+              reminderManager.start()
+              setIsManagerRunning(true)
+            }}
+            className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-sm flex items-center"
+          >
+            <Play className="h-4 w-4 mr-2" />
+            立即检查
+          </button>
           <button
             onClick={handleSave}
             disabled={isSaving}
@@ -260,7 +313,7 @@ export const Reminders: React.FC = () => {
           >
             {isSaving ? (
               <>
-                <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent mr-2" />
+                <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
                 保存中...
               </>
             ) : (
@@ -276,44 +329,57 @@ export const Reminders: React.FC = () => {
       <div className="card p-6 bg-gray-50">
         <h3 className="text-sm font-medium text-gray-700 mb-3 flex items-center">
           <AlertCircle className="h-4 w-4 mr-2" />
-          注意事项
+          提醒系统说明
         </h3>
         <ul className="text-sm text-gray-500 space-y-2">
           <li className="flex items-start">
             <span className="text-blue-500 mr-2">•</span>
-            提醒功能需要浏览器通知权限，请确保已授权
+            <span><strong>自动检查：</strong>系统每分钟自动检查一次是否到了提醒时间</span>
           </li>
           <li className="flex items-start">
             <span className="text-blue-500 mr-2">•</span>
-            提醒时间基于您的设备本地时间
+            <span><strong>持久化设置：</strong>提醒设置保存在本地存储中，页面刷新后自动恢复</span>
           </li>
           <li className="flex items-start">
             <span className="text-blue-500 mr-2">•</span>
-            如果浏览器已关闭，提醒将不会显示
+            <span><strong>智能提醒：</strong>只有在当天没有记录数据时才会发送通知</span>
           </li>
           <li className="flex items-start">
             <span className="text-blue-500 mr-2">•</span>
-            建议将 LifeScope 添加到浏览器书签，方便日常记录
+            <span><strong>防重复：</strong>每天只发送一次提醒，避免打扰</span>
+          </li>
+          <li className="flex items-start">
+            <span className="text-blue-500 mr-2">•</span>
+            <span><strong>后台运行：</strong>只要浏览器标签页打开，提醒系统就会持续运行</span>
           </li>
         </ul>
       </div>
 
-      <div className="card p-6">
-        <h3 className="text-lg font-semibold text-gray-900 mb-4">关于提醒系统</h3>
-        <div className="prose prose-sm text-gray-600">
-          <p>
-            每日提醒功能帮助您养成每天记录数据的习惯。设置一个您方便的时间，
-            系统将在指定时间通过浏览器通知提醒您记录当天的数据。
-          </p>
-          <p>
-            持续记录数据可以帮助您：
-          </p>
-          <ul>
-            <li>发现生活中的规律和模式</li>
-            <li>追踪目标的完成进度</li>
-            <li>了解自己的时间分配</li>
-            <li>做出更明智的决策</li>
-          </ul>
+      <div className="card p-6 bg-gradient-to-br from-blue-50 to-indigo-50 border-blue-200">
+        <div className="flex items-start">
+          <div className="p-2 bg-blue-100 rounded-lg mr-4">
+            <Bell className="h-6 w-6 text-blue-600" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              让提醒系统帮助您养成习惯
+            </h3>
+            <p className="text-sm text-gray-600 mb-4">
+              研究表明，持续记录数据可以帮助您更好地了解自己的生活规律。
+              设置一个方便的提醒时间，让系统帮助您保持记录习惯！
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                ⏰ 每日提醒
+              </span>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                📊 数据追踪
+              </span>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
+                🎯 目标达成
+              </span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
