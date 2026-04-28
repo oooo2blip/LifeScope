@@ -37,6 +37,7 @@ export const Categories: React.FC = () => {
 
   const typeLabels: Record<string, string> = {
     '学习': '学习',
+    '工作': '工作',
     '运动': '运动',
     '心情': '心情',
     '自定义': '自定义',
@@ -44,7 +45,8 @@ export const Categories: React.FC = () => {
 
   const typeColors: Record<string, string> = {
     '学习': 'bg-blue-100 text-blue-700',
-    '运动': 'bg-green-100 text-green-700',
+    '工作': 'bg-emerald-100 text-emerald-700',
+    '运动': 'bg-orange-100 text-orange-700',
     '心情': 'bg-purple-100 text-purple-700',
     '自定义': 'bg-gray-100 text-gray-700',
   }
