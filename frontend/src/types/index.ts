@@ -6,11 +6,13 @@ export interface User {
   created_at: string
 }
 
+export type CategoryType = '学习' | '工作' | '运动' | '心情' | '自定义'
+
 export interface Category {
   id: number
   name: string
   color: string
-  type: '学习' | '运动' | '心情' | '自定义'
+  type: CategoryType
   is_default: boolean
   created_at: string
   user_id: number
@@ -20,7 +22,32 @@ export interface RecordCategory {
   id: number
   name: string
   color: string
-  type: '学习' | '运动' | '心情' | '自定义'
+  type: CategoryType
+}
+
+export type GroupByType = 'day' | 'week' | 'month'
+
+export interface AggregatedDataPoint {
+  period: string
+  [key: string]: number | string | undefined
+}
+
+export interface SummaryStatistics {
+  total_value: number
+  total_count: number
+  average_value: number
+  categories: Array<{
+    name: string
+    color: string
+    total_value: number
+    record_count: number
+  }>
+  top_category: {
+    name: string
+    color: string
+    total_value: number
+    record_count: number
+  } | null
 }
 
 export interface Record {

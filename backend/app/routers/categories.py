@@ -13,7 +13,7 @@ router = APIRouter(prefix="/categories", tags=["分类管理"])
 
 DEFAULT_CATEGORIES = [
     {"name": "学习", "color": "#3B82F6", "type": "学习", "is_default": True},
-    {"name": "工作", "color": "#10B981", "type": "学习", "is_default": True},
+    {"name": "工作", "color": "#10B981", "type": "工作", "is_default": True},
     {"name": "跑步", "color": "#F59E0B", "type": "运动", "is_default": True},
     {"name": "健身", "color": "#EF4444", "type": "运动", "is_default": True},
     {"name": "心情-好", "color": "#8B5CF6", "type": "心情", "is_default": True},

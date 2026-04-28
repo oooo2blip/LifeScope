@@ -20,7 +20,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({ isOpen, onClose, c
   const [formData, setFormData] = useState({
     name: '',
     color: '#3B82F6',
-    type: '自定义' as '学习' | '运动' | '心情' | '自定义',
+    type: '自定义' as '学习' | '工作' | '运动' | '心情' | '自定义',
   })
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -110,6 +110,7 @@ export const CategoryModal: React.FC<CategoryModalProps> = ({ isOpen, onClose, c
               required
             >
               <option value="学习">学习</option>
+              <option value="工作">工作</option>
               <option value="运动">运动</option>
               <option value="心情">心情</option>
               <option value="自定义">自定义</option>

@@ -1,5 +1,5 @@
 import { api } from './api'
-import { Record } from '@/types'
+import { Record, GroupByType, AggregatedDataPoint, SummaryStatistics } from '@/types'
 
 export interface RecordCreate {
   value: number
@@ -47,5 +47,28 @@ export const recordService = {
 
   async delete(id: number): Promise<void> {
     await api.delete(`/records/${id}`)
+  },
+
+  async getAggregatedStatistics(
+    params: {
+      start_date?: string
+      end_date?: string
+      group_by: GroupByType
+    }
+  ): Promise<AggregatedDataPoint[]> {
+    const response = await api.get<AggregatedDataPoint[]>('/records/statistics/aggregated', {
+      params,
+    })
+    return response.data
+  },
+
+  async getSummaryStatistics(params?: {
+    start_date?: string
+    end_date?: string
+  }): Promise<SummaryStatistics> {
+    const response = await api.get<SummaryStatistics>('/records/statistics/summary', {
+      params,
+    })
+    return response.data
   },
 }

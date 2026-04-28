@@ -1,8 +1,9 @@
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from datetime import datetime
+from enum import Enum
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_
+from sqlalchemy import select, and_, or_, func
 from sqlalchemy.orm import joinedload
 
 from app.database import get_db
@@ -11,6 +12,12 @@ from app.models.record import Record
 from app.models.category import Category
 from app.schemas.record import RecordCreate, RecordUpdate, RecordResponse, RecordFilter
 from app.utils.dependencies import get_current_user
+
+
+class GroupByType(str, Enum):
+    day = "day"
+    week = "week"
+    month = "month"
 
 router = APIRouter(prefix="/records", tags=["记录管理"])
 
@@ -172,3 +179,118 @@ async def delete_record(
     
     await db.delete(record)
     await db.commit()
+
+
+@router.get("/statistics/aggregated", response_model=List[Dict[str, Any]])
+async def get_aggregated_statistics(
+    start_date: Optional[datetime] = Query(None, description="开始时间"),
+    end_date: Optional[datetime] = Query(None, description="结束时间"),
+    group_by: GroupByType = Query(GroupByType.day, description="聚合粒度"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    if group_by == GroupByType.day:
+        date_expr = func.date(Record.timestamp).label("period")
+    elif group_by == GroupByType.week:
+        date_expr = func.strftime("%Y-%W", Record.timestamp).label("period")
+    else:
+        date_expr = func.strftime("%Y-%m", Record.timestamp).label("period")
+
+    query = select(
+        date_expr,
+        Category.name,
+        Category.color,
+        func.sum(Record.value).label("total_value")
+    ).select_from(Record).join(Category, Record.category_id == Category.id).where(
+        Record.user_id == current_user.id
+    )
+    
+    if start_date:
+        query = query.where(Record.timestamp >= start_date)
+    if end_date:
+        query = query.where(Record.timestamp <= end_date)
+    
+    query = query.group_by(date_expr, Category.name, Category.color).order_by(date_expr)
+    
+    result = await db.execute(query)
+    rows = result.all()
+    
+    periods_data: Dict[str, Dict[str, Any]] = {}
+    
+    for row in rows:
+        period = row.period
+        category_name = row.name
+        category_color = row.color
+        value = row.total_value
+        
+        if period not in periods_data:
+            periods_data[period] = {"period": period}
+        
+        periods_data[period][category_name] = value
+        periods_data[period][f"{category_name}_color"] = category_color
+    
+    sorted_periods = sorted(periods_data.values(), key=lambda x: x["period"])
+    
+    return sorted_periods
+
+
+@router.get("/statistics/summary", response_model=Dict[str, Any])
+async def get_summary_statistics(
+    start_date: Optional[datetime] = Query(None, description="开始时间"),
+    end_date: Optional[datetime] = Query(None, description="结束时间"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    query = select(
+        func.sum(Record.value).label("total_value"),
+        func.count(Record.id).label("total_count")
+    ).where(Record.user_id == current_user.id)
+    
+    if start_date:
+        query = query.where(Record.timestamp >= start_date)
+    if end_date:
+        query = query.where(Record.timestamp <= end_date)
+    
+    result = await db.execute(query)
+    summary_row = result.one()
+    
+    category_query = select(
+        Category.name,
+        Category.color,
+        func.sum(Record.value).label("total_value"),
+        func.count(Record.id).label("record_count")
+    ).select_from(Record).join(Category, Record.category_id == Category.id).where(
+        Record.user_id == current_user.id
+    )
+    
+    if start_date:
+        category_query = category_query.where(Record.timestamp >= start_date)
+    if end_date:
+        category_query = category_query.where(Record.timestamp <= end_date)
+    
+    category_query = category_query.group_by(Category.id, Category.name, Category.color).order_by(
+        func.sum(Record.value).desc()
+    )
+    
+    category_result = await db.execute(category_query)
+    category_rows = category_result.all()
+    
+    categories = [
+        {
+            "name": row.name,
+            "color": row.color,
+            "total_value": row.total_value,
+            "record_count": row.record_count
+        }
+        for row in category_rows
+    ]
+    
+    top_category = categories[0] if categories else None
+    
+    return {
+        "total_value": summary_row.total_value or 0,
+        "total_count": summary_row.total_count or 0,
+        "average_value": (summary_row.total_value or 0) / (summary_row.total_count or 1) if summary_row.total_count else 0,
+        "categories": categories,
+        "top_category": top_category
+    }
